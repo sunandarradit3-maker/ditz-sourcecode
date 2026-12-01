@@ -1,0 +1,72 @@
+name: DiTz Crosshair Booster APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'DiTzCrosshairBooster-build/parts/**'
+      - '.github/workflows/ditz-crosshair-booster.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'DiTzCrosshairBooster-build/parts/**'
+      - '.github/workflows/ditz-crosshair-booster.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Reassemble source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat DiTzCrosshairBooster-build/parts/part*.b64 | tr -d '\r\n' > "$RUNNER_TEMP/source.tar.gz.b64"
+          base64 --decode "$RUNNER_TEMP/source.tar.gz.b64" > "$RUNNER_TEMP/DiTzCrosshairBooster-source.tar.gz"
+          tar -tzf "$RUNNER_TEMP/DiTzCrosshairBooster-source.tar.gz" > /dev/null
+          mkdir -p "$RUNNER_TEMP/source"
+          tar -xzf "$RUNNER_TEMP/DiTzCrosshairBooster-source.tar.gz" -C "$RUNNER_TEMP/source"
+
+      - name: Build debug APK
+        run: gradle --no-daemon -p "$RUNNER_TEMP/source/DiTzCrosshairBooster" assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ditz-crosshair-booster-debug-apk
+          path: ${{ runner.temp }}/source/DiTzCrosshairBooster/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ditz-crosshair-booster-source
+          path: ${{ runner.temp }}/DiTzCrosshairBooster-source.tar.gz
+          if-no-files-found: error
+          retention-days: 14
