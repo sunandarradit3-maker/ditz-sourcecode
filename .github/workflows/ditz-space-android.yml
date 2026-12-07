@@ -1,0 +1,37 @@
+name: Build DiTz Space APK
+on:
+  push:
+    paths:
+      - 'DiTzSpace/**'
+      - '.github/workflows/ditz-space-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+actions: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Generate wrapper and build APK
+        working-directory: DiTzSpace
+        run: |
+          gradle wrapper --gradle-version 8.9
+          ./gradlew --no-daemon assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiTz-Space-v1.0.0-debug
+          path: DiTzSpace/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
