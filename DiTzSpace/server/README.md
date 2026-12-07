@@ -21,3 +21,6 @@ Set `VIP_VOUCHERS` to comma-separated, high-entropy, single-use codes before sta
 - `GET /api/profiles/sync` — list profiles for the authenticated device.
 
 Authenticated requests must include `X-Device-Id` and `Authorization: Bearer <token>`. Device binding is an account-control mechanism, not a substitute for platform attestation. The Android client must retain its token securely and use an HTTPS API origin.
+
+## Automated verification
+The repository GitHub Actions workflow runs `npm test` on Node.js 22 before building the Android app. The backend test starts an isolated SQLite-backed API instance and checks registration, one-time VIP activation, status retrieval, and profile synchronization.
