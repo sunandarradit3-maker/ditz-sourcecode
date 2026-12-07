@@ -3,38 +3,66 @@ on:
   push:
     branches: [main]
     paths:
-      - 'DiTzSpace/**'
-      - '.github/workflows/ditz-space-android.yml'
+      - "DiTzSpace/**"
+      - ".github/workflows/ditz-space-android.yml"
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: ditz-space-android-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: DiTzSpace
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools'
+          packages: "platform-tools"
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - name: Generate wrapper and build APK
-        working-directory: DiTzSpace
-        run: |
-          gradle wrapper --gradle-version 8.9
-          ./gradlew --no-daemon assembleDebug
+      - name: Build debug APK and run unit tests
+        run: gradle --no-daemon clean assembleDebug testDebugUnitTest
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DiTz-Space-v1.0.0-debug
-          path: DiTzSpace/app/build/outputs/apk/debug/app-debug.apk
+          name: ditz-space-debug-${{ github.sha }}
+          path: DiTzSpace/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
+      - name: Run connected instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          working-directory: DiTzSpace
+          script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Publish installable APK to GitHub Releases
+        if: success() && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: DiTz Space - Latest Android Build
+          body: |
+            Automated debug APK (debug-signed; installable on Android).
+            Source commit: ${{ github.sha }}
+            Workflow run: ${{ github.run_number }}
+          files: DiTzSpace/app/build/outputs/apk/debug/*.apk
+          make_latest: true
+          prerelease: false
+          fail_on_unmatched_files: true
