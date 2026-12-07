@@ -48,9 +48,9 @@ class AutoProfileService : Service() {
             activePackage = newest
             GameProfileStore.setActivePackage(this, newest)
             val profile = GameProfileStore.profileFor(this, newest)
-            val label = packageManager.getApplicationLabel(
-                packageManager.getApplicationInfo(newest, 0)
-            ).toString()
+            val label = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(newest, 0)).toString()
+            }.getOrDefault(newest)
             val mode = "$label • $profile"
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(mode))
         }
