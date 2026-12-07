@@ -89,10 +89,16 @@ app.post("/api/vip/redeem", authenticate, (req, res) => {
   const voucher = db.prepare("SELECT code_hash, redeemed_by FROM vouchers WHERE code_hash = ?").get(hash(parsed.data.code));
   if (!voucher) return res.status(404).json({ error: "VOUCHER_NOT_FOUND" });
   if (voucher.redeemed_by && voucher.redeemed_by !== req.deviceId) return res.status(409).json({ error: "VOUCHER_ALREADY_REDEEMED" });
-  db.transaction(() => {
-    db.prepare("UPDATE vouchers SET redeemed_by = ?, redeemed_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND redeemed_by IS NULL").run(req.deviceId, voucher.code_hash);
-    db.prepare("INSERT INTO vip_entitlements(device_id, active) VALUES (?, 1) ON CONFLICT(device_id) DO UPDATE SET active = 1").run(req.deviceId);
-  })();
+  try {
+    db.transaction(() => {
+      const result = db.prepare("UPDATE vouchers SET redeemed_by = ?, redeemed_at = CURRENT_TIMESTAMP WHERE code_hash = ? AND redeemed_by IS NULL").run(req.deviceId, voucher.code_hash);
+      if (result.changes === 0 && voucher.redeemed_by !== req.deviceId) throw new Error("VOUCHER_ALREADY_REDEEMED");
+      db.prepare("INSERT INTO vip_entitlements(device_id, active) VALUES (?, 1) ON CONFLICT(device_id) DO UPDATE SET active = 1").run(req.deviceId);
+    })();
+  } catch (error) {
+    if (error.message === "VOUCHER_ALREADY_REDEEMED") return res.status(409).json({ error: "VOUCHER_ALREADY_REDEEMED" });
+    throw error;
+  }
   res.json({ active: true, deviceId: req.deviceId });
 });
 
