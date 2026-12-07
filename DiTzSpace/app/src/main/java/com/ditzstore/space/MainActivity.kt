@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,6 +52,10 @@ private fun SpaceApp(activity: Activity) {
     var autoProfileEnabled by remember { mutableStateOf(false) }
     var reticleShape by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getString("shape", "PLUS") ?: "PLUS") }
     var reticleColor by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getString("color", "CYAN") ?: "CYAN") }
+    var reticleScale by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getFloat("scale", 1f)) }
+    var reticleAlpha by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getFloat("alpha", 0.9f)) }
+    var reticleX by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getFloat("offset_x", 0f)) }
+    var reticleY by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getFloat("offset_y", 0f)) }
     MaterialTheme(colorScheme = darkColorScheme(primary = cyan, background = bg, surface = panel)) {
         Column(Modifier.fillMaxSize().background(bg).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -125,51 +131,57 @@ private fun SpaceApp(activity: Activity) {
                     }
                 }
                 else -> {
-                    Text("TACTICAL TOOLS", color = muted, fontSize = 11.sp)
-                    Spacer(Modifier.height(12.dp))
-                    ToolRow("Auto Profile Monitor", if (hasUsageAccess(activity)) "Detect foreground apps • local profiles" else "Grant Usage Access in Android Settings", autoProfileEnabled) {
-                        if (autoProfileEnabled) {
-                            activity.stopService(Intent(activity, AutoProfileService::class.java))
-                            autoProfileEnabled = false
-                            notice = "AUTO PROFILE MONITOR STOPPED"
-                        } else if (hasUsageAccess(activity)) {
-                            if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(Intent(activity, AutoProfileService::class.java))
-                            else activity.startService(Intent(activity, AutoProfileService::class.java))
-                            autoProfileEnabled = true
-                            notice = "AUTO PROFILE MONITOR ACTIVE"
-                        } else {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        Text("TACTICAL TOOLS", color = muted, fontSize = 11.sp)
+                        Spacer(Modifier.height(12.dp))
+                        ToolRow("Auto Profile Monitor", if (hasUsageAccess(activity)) "Detect foreground apps • local profiles" else "Grant Usage Access in Android Settings", autoProfileEnabled) {
+                            if (autoProfileEnabled) {
+                                activity.stopService(Intent(activity, AutoProfileService::class.java))
+                                autoProfileEnabled = false
+                                notice = "AUTO PROFILE MONITOR STOPPED"
+                            } else if (hasUsageAccess(activity)) {
+                                if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(Intent(activity, AutoProfileService::class.java))
+                                else activity.startService(Intent(activity, AutoProfileService::class.java))
+                                autoProfileEnabled = true
+                                notice = "AUTO PROFILE MONITOR ACTIVE"
+                            } else {
+                                activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                                notice = "GRANT USAGE ACCESS, THEN RETURN"
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        ToolRow("Crosshair Shape", "Current: $reticleShape • tap to cycle", false) {
+                            val nextShape = when (reticleShape) { "PLUS" -> "DOT"; "DOT" -> "CIRCLE"; else -> "PLUS" }
+                            activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putString("shape", nextShape).apply()
+                            reticleShape = nextShape
+                            if (crosshair) { activity.stopService(Intent(activity, CrosshairOverlayService::class.java)); activity.startService(Intent(activity, CrosshairOverlayService::class.java)) }
+                            notice = "CROSSHAIR SHAPE: $nextShape"
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        ToolRow("Crosshair Color", "Current: $reticleColor • tap to cycle", false) {
+                            val nextColor = when (reticleColor) { "CYAN" -> "RED"; "RED" -> "GREEN"; else -> "CYAN" }
+                            activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putString("color", nextColor).apply()
+                            reticleColor = nextColor
+                            if (crosshair) { activity.stopService(Intent(activity, CrosshairOverlayService::class.java)); activity.startService(Intent(activity, CrosshairOverlayService::class.java)) }
+                            notice = "CROSSHAIR COLOR: $nextColor"
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("CROSSHAIR CALIBRATION", color = muted, fontSize = 11.sp)
+                        Text("Scale • ${String.format("%.1f", reticleScale)}×", color = Color.White, fontSize = 12.sp)
+                        Slider(value = reticleScale, onValueChange = { reticleScale = it; activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putFloat("scale", it).apply() }, valueRange = 0.5f..2.5f, onValueChangeFinished = { if (crosshair) { activity.stopService(Intent(activity, CrosshairOverlayService::class.java)); activity.startService(Intent(activity, CrosshairOverlayService::class.java)) } })
+                        Text("Opacity • ${(reticleAlpha * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
+                        Slider(value = reticleAlpha, onValueChange = { reticleAlpha = it; activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putFloat("alpha", it).apply() }, valueRange = 0.1f..1f, onValueChangeFinished = { if (crosshair) { activity.stopService(Intent(activity, CrosshairOverlayService::class.java)); activity.startService(Intent(activity, CrosshairOverlayService::class.java)) } })
+                        Text("Horizontal offset • ${reticleX.toInt()} px", color = Color.White, fontSize = 12.sp)
+                        Slider(value = reticleX, onValueChange = { reticleX = it; activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putFloat("offset_x", it).apply() }, valueRange = -200f..200f, onValueChangeFinished = { if (crosshair) { activity.stopService(Intent(activity, CrosshairOverlayService::class.java)); activity.startService(Intent(activity, CrosshairOverlayService::class.java)) } })
+                        Text("Vertical offset • ${reticleY.toInt()} px", color = Color.White, fontSize = 12.sp)
+                        Slider(value = reticleY, onValueChange = { reticleY = it; activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putFloat("offset_y", it).apply() }, valueRange = -200f..200f, onValueChangeFinished = { if (crosshair) { activity.stopService(Intent(activity, CrosshairOverlayService::class.java)); activity.startService(Intent(activity, CrosshairOverlayService::class.java)) } })
+                        Spacer(Modifier.height(8.dp))
+                        ToolRow("Usage Access Settings", "Required for foreground game detection", false) {
                             activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                            notice = "GRANT USAGE ACCESS, THEN RETURN"
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Text(notice, color = cyan, fontSize = 10.sp)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    ToolRow("Crosshair Shape", "Current: $reticleShape • tap to cycle", false) {
-                        val next = when (reticleShape) { "PLUS" -> "DOT"; "DOT" -> "CIRCLE"; else -> "PLUS" }
-                        activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putString("shape", next).apply()
-                        reticleShape = next
-                        if (crosshair) {
-                            activity.stopService(Intent(activity, CrosshairOverlayService::class.java))
-                            activity.startService(Intent(activity, CrosshairOverlayService::class.java))
-                        }
-                        notice = "CROSSHAIR SHAPE: $next"
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    ToolRow("Crosshair Color", "Current: $reticleColor • tap to cycle", false) {
-                        val next = when (reticleColor) { "CYAN" -> "RED"; "RED" -> "GREEN"; else -> "CYAN" }
-                        activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putString("color", next).apply()
-                        reticleColor = next
-                        if (crosshair) {
-                            activity.stopService(Intent(activity, CrosshairOverlayService::class.java))
-                            activity.startService(Intent(activity, CrosshairOverlayService::class.java))
-                        }
-                        notice = "CROSSHAIR COLOR: $next"
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    ToolRow("Usage Access Settings", "Required for foreground game detection", false) {
-                        activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(notice, color = cyan, fontSize = 10.sp)
                 }
             }
             Spacer(Modifier.height(14.dp))
