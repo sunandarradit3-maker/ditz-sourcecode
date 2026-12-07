@@ -46,6 +46,7 @@ private fun SpaceApp(activity: Activity) {
     var crosshair by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("SYSTEM READY") }
     var games by remember { mutableStateOf(findLaunchables(activity)) }
+    var profileSelections by remember { mutableStateOf(games.associate { it.pkg to GameProfileStore.profileFor(activity, it.pkg) }) }
     var autoProfileEnabled by remember { mutableStateOf(false) }
     var reticleShape by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getString("shape", "PLUS") ?: "PLUS") }
     var reticleColor by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getString("color", "CYAN") ?: "CYAN") }
@@ -86,6 +87,7 @@ private fun SpaceApp(activity: Activity) {
                     Spacer(Modifier.height(10.dp))
                     ToolRow("Refresh Game Library", "Scan launcher applications", false) {
                         games = findLaunchables(activity)
+                        profileSelections = games.associate { it.pkg to GameProfileStore.profileFor(activity, it.pkg) }
                         notice = "LIBRARY UPDATED • ${games.size} APPS"
                     }
                     Spacer(Modifier.height(10.dp))
@@ -104,6 +106,16 @@ private fun SpaceApp(activity: Activity) {
                                 Column(Modifier.weight(1f)) {
                                     Text(game.title, color = Color.White)
                                     Text(game.pkg, color = muted, fontSize = 10.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        listOf("BATTERY", "BALANCED", "PERFORMANCE").forEach { mode ->
+                                            TextButton(onClick = {
+                                                GameProfileStore.saveProfile(activity, game.pkg, mode)
+                                                profileSelections = profileSelections + (game.pkg to mode)
+                                            }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp)) {
+                                                Text(if (profileSelections[game.pkg] == mode) "• $mode" else mode, color = if (profileSelections[game.pkg] == mode) cyan else muted, fontSize = 8.sp)
+                                            }
+                                        }
+                                    }
                                 }
                                 TextButton(onClick = { activity.packageManager.getLaunchIntentForPackage(game.pkg)?.let(activity::startActivity) }) {
                                     Text("PLAY", color = cyan)
