@@ -2,9 +2,12 @@ package com.ditzstore.space
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.os.BatteryManager
+import android.os.Build
+import android.os.Process
 import android.os.Bundle
 import android.provider.Settings
 import android.net.Uri
@@ -43,6 +46,9 @@ private fun SpaceApp(activity: Activity) {
     var crosshair by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("SYSTEM READY") }
     var games by remember { mutableStateOf(findLaunchables(activity)) }
+    var autoProfileEnabled by remember { mutableStateOf(false) }
+    var reticleShape by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getString("shape", "PLUS") ?: "PLUS") }
+    var reticleColor by remember { mutableStateOf(activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).getString("color", "CYAN") ?: "CYAN") }
     MaterialTheme(colorScheme = darkColorScheme(primary = cyan, background = bg, surface = panel)) {
         Column(Modifier.fillMaxSize().background(bg).padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +115,49 @@ private fun SpaceApp(activity: Activity) {
                 else -> {
                     Text("TACTICAL TOOLS", color = muted, fontSize = 11.sp)
                     Spacer(Modifier.height(12.dp))
-                    Text("Basic crosshair overlay is available in Home. PNG Studio, per-game profiles, VPN DNS, HUD and timers are planned for subsequent releases.", color = Color.White)
+                    ToolRow("Auto Profile Monitor", if (hasUsageAccess(activity)) "Detect foreground apps • local profiles" else "Grant Usage Access in Android Settings", autoProfileEnabled) {
+                        if (autoProfileEnabled) {
+                            activity.stopService(Intent(activity, AutoProfileService::class.java))
+                            autoProfileEnabled = false
+                            notice = "AUTO PROFILE MONITOR STOPPED"
+                        } else if (hasUsageAccess(activity)) {
+                            if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(Intent(activity, AutoProfileService::class.java))
+                            else activity.startService(Intent(activity, AutoProfileService::class.java))
+                            autoProfileEnabled = true
+                            notice = "AUTO PROFILE MONITOR ACTIVE"
+                        } else {
+                            activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            notice = "GRANT USAGE ACCESS, THEN RETURN"
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ToolRow("Crosshair Shape", "Current: $reticleShape • tap to cycle", false) {
+                        val next = when (reticleShape) { "PLUS" -> "DOT"; "DOT" -> "CIRCLE"; else -> "PLUS" }
+                        activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putString("shape", next).apply()
+                        reticleShape = next
+                        if (crosshair) {
+                            activity.stopService(Intent(activity, CrosshairOverlayService::class.java))
+                            activity.startService(Intent(activity, CrosshairOverlayService::class.java))
+                        }
+                        notice = "CROSSHAIR SHAPE: $next"
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ToolRow("Crosshair Color", "Current: $reticleColor • tap to cycle", false) {
+                        val next = when (reticleColor) { "CYAN" -> "RED"; "RED" -> "GREEN"; else -> "CYAN" }
+                        activity.getSharedPreferences("crosshair", Context.MODE_PRIVATE).edit().putString("color", next).apply()
+                        reticleColor = next
+                        if (crosshair) {
+                            activity.stopService(Intent(activity, CrosshairOverlayService::class.java))
+                            activity.startService(Intent(activity, CrosshairOverlayService::class.java))
+                        }
+                        notice = "CROSSHAIR COLOR: $next"
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ToolRow("Usage Access Settings", "Required for foreground game detection", false) {
+                        activity.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(notice, color = cyan, fontSize = 10.sp)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -136,6 +184,16 @@ private fun SpaceApp(activity: Activity) {
         }
         TextButton(onClick = onClick) { Text(if (enabled) "STOP" else "OPEN", color = cyan) }
     }
+}
+private fun hasUsageAccess(context: Context): Boolean {
+    val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+    val mode = if (Build.VERSION.SDK_INT >= 29) {
+        appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+    } else {
+        @Suppress("DEPRECATION")
+        appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+    }
+    return mode == AppOpsManager.MODE_ALLOWED
 }
 private fun ramPercent(context: Context): String {
     val info = ActivityManager.MemoryInfo()
